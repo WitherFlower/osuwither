@@ -108,11 +108,15 @@ int main(string[] argv) {
 
     createDatabase(db);
 
+    getSchema(db, "beatmaps");
+
+    /+
     Beatmap[] beatmaps = getAllBeatmaps(settings.apiV1Key);
 
     foreach (beatmap; beatmaps) {
         insertBeatmap(db, beatmap);
     }
+    +/
 
     // Request request = Request();
     // request.addHeaders([

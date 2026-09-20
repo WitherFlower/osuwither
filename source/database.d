@@ -2,6 +2,7 @@ import datatypes;
 
 import std.algorithm;
 import std.array;
+import std.functional;
 import std.sumtype : match;
 import std.stdio;
 import std.string;
@@ -281,6 +282,71 @@ void insertBeatmap(sqlite3* db, Beatmap beatmap) {
             default:
                 writefln("Error : got unexpected result code %d while executing statment %s\n",
                          rc, sqlite3_expanded_sql(insertBeatmapStmt).fromStringz());
+                writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
+                break loop;
+        }
+    }
+}
+
+string _dedent(string arg) {
+    assert(arg[0] == '\n');
+    string result;
+    int tabSize;
+    foreach (i, line; arg[1..$].splitLines(Yes.keepTerminator)) {
+        if (i == 0) {
+            while (line[tabSize] == ' ') tabSize++;
+        }
+        result ~= line[tabSize..$];
+    }
+    return result;
+}
+
+enum dedent(string s) = _dedent(s);
+
+/+
+Make a TableSchema type
+Use it to make intelligent Serializing/Deserializing
+
+Maybe `TableSchema!("beatmaps", datatypes.Beatmap)`
++/
+void getSchema(sqlite3* db, string tableName) {
+    sqlite3_stmt* stmt = prepareStatementFromString(db, q{
+        SELECT * FROM pragma_table_info(@tableName);
+    });
+    scope(exit) sqlite3_finalize(stmt);
+
+    int paramIndex = sqlite3_bind_parameter_index(stmt, "@tableName".toStringz());
+    sqlite3_bind_text(
+        stmt, paramIndex,
+        tableName.ptr, cast(int)tableName.length,
+        SQLITE_TRANSIENT
+    );
+
+    loop: for (int i = 0; ; i++) {
+        int rc = sqlite3_step(stmt);
+        switch (rc) {
+            case SQLITE_ROW:
+                writefln(dedent!"
+                    Row %d:
+                        ID            %d
+                        Name          %s
+                        Type          %s
+                        Not Null      %d
+                        Default Value %s
+                        Primary Key   %d",
+                    i,
+                    sqlite3_column_int(stmt, 0),
+                    sqlite3_column_text(stmt, 1).fromStringz().dup,
+                    sqlite3_column_text(stmt, 2).fromStringz().dup,
+                    sqlite3_column_int(stmt, 3),
+                    sqlite3_column_text(stmt, 4).fromStringz().dup,
+                    sqlite3_column_int(stmt, 5),
+                );
+                break;
+            case SQLITE_DONE: break loop;
+            default:
+                writefln("Error : got unexpected result code %d while executing statment %s\n",
+                         rc, sqlite3_expanded_sql(stmt).fromStringz());
                 writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
                 break loop;
         }
