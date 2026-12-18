@@ -1,0 +1,85 @@
+Invariants :
+
+- Support de plusieurs utilisateurs
+- Support de tous les modes de jeu
+
+Features :
+
+- Récupérer toutes les maps du jeu
+    - API v1 (+ v2 pour des données plus complètes?)
+- Récupérer tous les scores du joueur sur toutes les maps
+- Récupérer les stats récentes
+- Backup auto de base de données
+- Import scores.csv et maps.csv osualt
+- Serveur Web hébergé localement pour faire une interface utilisateur
+    - Avec des templates home made omg
+- Affichage des stats globales
+- Affichage de la liste des scores
+    - Tri par stats, filtres par mods, etc...
+- Complétion (clears, score) de maps par tranches de statistiques/packs
+
+---- Exigences Fonctionnelles ----
+
+Menu des stats
+
+    Affichage du classic score
+        Calcul du classic score
+            101 Fetch des données des scores
+            111 Fetch des données des maps
+            201 Stockage des données des scores
+            202 Stockage des données des maps
+            301 Exploitation en local des données des scores
+            302 Exploitation en local des données des maps
+
+    Affichage des clears
+        301 Exploitation en local des données des scores
+
+    Affichage des totaux de grades
+        301 Exploitation en local des données des scores
+
+Menu des scores
+
+    Détails score par score
+    Tri selon des colonnes (SR, acc, combo, score)
+    Filtres (FC seulement, A rank seulement)
+        301 Exploitation en local des données des scores
+
+Tenir à jour la base de données
+    102 Fetch des scores récents
+    112 Fetch des maps récentes
+
+---- Spécifications ----
+
+100 : API
+
+101 Fetch des données des scores
+102 Fetch des scores récents
+111 Fetch des données des maps
+112 Fetch des maps récentes
+
+200 : Base de données
+
+201 Stockage des données des scores
+202 Stockage des données des maps
+
+300 : Traitement des données
+
+301 Exploitation en local des données des scores
+
+    Faire une requête sur tous les scores pour un (utilisateur, ruleset)
+    ```
+    auto scores = scoresTable.filter("userId".equals(1234).and("ruleset".equals(Ruleset.Osu)));
+    long totalClassicScore = 0;
+    foreach(score; scores) {
+        totalClassicScore += computeClassicScore(score);
+    }
+    ```
+
+302 Exploitation en local des données des maps
+
+    Faire une requête pour une map selon un (ID, ruleset)
+    ```
+    auto beatmaps = beatmapsTable.filter("beatmapId".equals(4269).and("ruleset".equals(Ruleset.Osu)))
+    if (beatmaps.length != 1) { /+ request was wrong... +/ }
+    Beatmap b = beatmaps[0];
+    ```
