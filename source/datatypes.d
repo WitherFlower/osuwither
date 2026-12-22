@@ -1,5 +1,7 @@
 import std.sumtype;
 
+import database;
+
 // Change this when adding a new ruleset
 enum RulesetCount = 4;
 
@@ -98,9 +100,43 @@ enum Ruleset : int {
     Mania,
 }
 
+// Proxy for Sqlite
+
+class ObjectCountsProxy {
+    static SqliteType[string] expectedColumns = [
+        "hitObjectCount": SqliteType.INTEGER,
+        "holdObjectCount": SqliteType.INTEGER,
+        "bonusObjectCount": SqliteType.INTEGER,
+    ];
+
+    static ObjectCounts deserialize(SqliteValue[string] rowValues) {
+        with(Ruleset)
+        final switch (cast(Ruleset)rowValues["ruleset"].intValue) {
+            case Osu: return OsuObjectCounts(
+                rowValues["hitObjectCount"].intValue,
+                rowValues["holdObjectCount"].intValue,
+                rowValues["bonusObjectCount"].intValue,
+            ).ObjectCounts;
+            case Taiko: return TaikoObjectCounts(
+                rowValues["hitObjectCount"].intValue,
+                rowValues["holdObjectCount"].intValue,
+                rowValues["bonusObjectCount"].intValue,
+            ).ObjectCounts;
+            case Catch: return CatchObjectCounts(
+                rowValues["hitObjectCount"].intValue,
+                rowValues["holdObjectCount"].intValue,
+                rowValues["bonusObjectCount"].intValue,
+            ).ObjectCounts;
+            case Mania: return ManiaObjectCounts(
+                rowValues["hitObjectCount"].intValue,
+                rowValues["holdObjectCount"].intValue,
+            ).ObjectCounts;
+        }
+    }
+}
+
 // Beatmap Types
 
-// TODO: Use std.datetime.systime.Systime instead of Date
 struct Beatmap {
     import std.datetime.systime : SysTime;
     import core.time            : Duration;
@@ -112,13 +148,14 @@ struct Beatmap {
     int          beatmapId;
     int          beatmapSetId;
     float        bpm;
-    Mapper[]     mappers;
+    // Mapper[]     mappers;
     float        starRating;
     SysTime      lastStarRatingUpdate; // Used for refetch or recalc
     Ruleset      ruleset;
     Duration     length;
     Duration     drainLength;
     string       difficultyName;
+    @ObjectCountsProxy
     ObjectCounts objectCounts;
     int          maxCombo;
 }

@@ -108,7 +108,10 @@ int main(string[] argv) {
 
     createDatabase(db);
 
-    getSchema(db, "beatmaps");
+    auto beatmapsTable = new Table!Beatmap(db, "beatmaps");
+    foreach (beatmap; beatmapsTable.all()) {
+        writeln(beatmap);
+    }
 
     /+
     Beatmap[] beatmaps = getAllBeatmaps(settings.apiV1Key);

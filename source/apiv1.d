@@ -165,7 +165,7 @@ result.Result!(datatypes.Beatmap, BeatmapParsingError[]) toBeatmap(Beatmap beatm
         errors ~= BeatmapParsingError.InvalidBpm;
         return 0f;
     });
-    Mapper[]     mappers              = [];
+    // Mapper[]     mappers              = [];
     float        starRating           = beatmap.difficultyrating.to!float.onException({
         errors ~= BeatmapParsingError.InvalidStarRating;
         return 0f;
@@ -194,7 +194,7 @@ result.Result!(datatypes.Beatmap, BeatmapParsingError[]) toBeatmap(Beatmap beatm
         beatmapId:            beatmapId,
         beatmapSetId:         beatmapSetId,
         bpm:                  bpm,
-        mappers:              mappers,
+        // mappers:              mappers,
         starRating:           starRating,
         lastStarRatingUpdate: lastStarRatingUpdate,
         ruleset:              ruleset,

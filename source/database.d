@@ -1,4 +1,5 @@
 import datatypes;
+import utils;
 
 import std.algorithm;
 import std.array;
@@ -6,8 +7,12 @@ import std.functional;
 import std.sumtype : match;
 import std.stdio;
 import std.string;
+import std.traits;
 import std.typecons;
 import etc.c.sqlite3;
+
+import core.time            : Duration;
+import std.datetime.systime : SysTime;
 
 enum DATABASE_VERSION = 1;
 
@@ -54,7 +59,7 @@ int callback(void *notUsed, int argc, char **argv, char **azColName) {
 sqlite3_stmt* prepareStatementFromString(sqlite3* db, string s) {
     sqlite3_stmt* stmt = null;
     const char* statementSql = s.toStringz();
-    if (sqlite3_prepare_v2(db, statementSql, cast(int)s.length + 1, &stmt, null) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, statementSql, s.ilength + 1, &stmt, null) != SQLITE_OK) {
         throw new Exception(format("Error preparing statement :\n%s\n\nError Message :\n%s",
                                    s, sqlite3_errmsg(db).fromStringz()));
     }
@@ -288,28 +293,46 @@ void insertBeatmap(sqlite3* db, Beatmap beatmap) {
     }
 }
 
-string _dedent(string arg) {
-    assert(arg[0] == '\n');
-    string result;
-    int tabSize;
-    foreach (i, line; arg[1..$].splitLines(Yes.keepTerminator)) {
-        if (i == 0) {
-            while (line[tabSize] == ' ') tabSize++;
-        }
-        result ~= line[tabSize..$];
-    }
-    return result;
+enum SqliteType {
+    INTEGER,
+    REAL,
+    TEXT,
 }
 
-enum dedent(string s) = _dedent(s);
+SqliteType fromString(string s) {
+    with (SqliteType)
+    final switch(s) {
+        case "INTEGER": return INTEGER;
+        case "REAL":    return REAL;
+        case "TEXT":    return TEXT;
+    }
+}
 
-/+
-Make a TableSchema type
-Use it to make intelligent Serializing/Deserializing
+bool typeMatchesSqliteType(T)(SqliteType sqliteType) {
+    with (SqliteType)
+    final switch(sqliteType) {
+        case INTEGER: return is(T : int)    || is(T == Duration);
+        case REAL:    return is(T : float);
+        case TEXT:    return is(T : string) || is(T == SysTime);
+    }
+}
 
-Maybe `TableSchema!("beatmaps", datatypes.Beatmap)`
-+/
-void getSchema(sqlite3* db, string tableName) {
+struct SqliteValue {
+    SqliteType type;
+    union {
+        int intValue;
+        float floatValue;
+        string stringValue;
+    };
+}
+
+struct Column {
+    int id;
+    SqliteType type;
+    string name;
+}
+
+Column[] getSchema(sqlite3* db, string tableName) {
     sqlite3_stmt* stmt = prepareStatementFromString(db, q{
         SELECT * FROM pragma_table_info(@tableName);
     });
@@ -322,26 +345,35 @@ void getSchema(sqlite3* db, string tableName) {
         SQLITE_TRANSIENT
     );
 
+    Column[] columns;
+
     loop: for (int i = 0; ; i++) {
         int rc = sqlite3_step(stmt);
         switch (rc) {
             case SQLITE_ROW:
-                writefln(dedent!"
-                    Row %d:
-                        ID            %d
-                        Name          %s
-                        Type          %s
-                        Not Null      %d
-                        Default Value %s
-                        Primary Key   %d",
-                    i,
-                    sqlite3_column_int(stmt, 0),
-                    sqlite3_column_text(stmt, 1).fromStringz().dup,
-                    sqlite3_column_text(stmt, 2).fromStringz().dup,
-                    sqlite3_column_int(stmt, 3),
-                    sqlite3_column_text(stmt, 4).fromStringz().dup,
-                    sqlite3_column_int(stmt, 5),
-                );
+                int id = sqlite3_column_int(stmt, 0);
+                string typeName = sqlite3_column_text(stmt, 2).fromStringz().dup;
+                string colName = sqlite3_column_text(stmt, 1).fromStringz().dup;
+                // writefln(dedent!"
+                //     Row %d:
+                //         ID            %d
+                //         Name          %s
+                //         Type          %s
+                //         Not Null      %d
+                //         Default Value %s
+                //         Primary Key   %d",
+                //     i,
+                //     id,
+                //     colName,
+                //     typeName,
+                //     sqlite3_column_int(stmt, 3),
+                //     sqlite3_column_text(stmt, 4).fromStringz().dup,
+                //     sqlite3_column_int(stmt, 5),
+                // );
+
+                columns ~= Column(type: typeName.fromString(),
+                                  name: colName,
+                                  id:   id);
                 break;
             case SQLITE_DONE: break loop;
             default:
@@ -350,5 +382,168 @@ void getSchema(sqlite3* db, string tableName) {
                 writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
                 break loop;
         }
+    }
+    return columns;
+}
+
+enum isProxy(T) = hasMember!(T, "expectedColumns") && hasMember!(T, "deserialize");
+
+class Table(T) {
+    sqlite3* db;
+    string name;
+    Column[] columns;
+
+    this(sqlite3* db, string tableName) {
+        this.db = db;
+        columns = getSchema(db, tableName);
+        name = tableName;
+
+        assert(
+            checkTypeMatchesTable(),
+            "Type `" ~ T.stringof ~ "` doesn't match the schema of table `" ~ tableName ~ "`"
+        );
+    }
+
+    void checkProxy(P)(ref int columnMatches) {
+        foreach (colName, colType; P.expectedColumns) {
+            long index = columns.countUntil!((Column col) => col.name == colName);
+            if (index >= 0 && columns[index].type == colType) {
+                columnMatches++;
+            } else {
+                writefln("Could not find expected column `%s` of proxy `%s`", colName, P.stringof);
+            }
+        }
+    }
+
+    bool checkTypeMatchesTable() {
+        int totalMatches = 0;
+        static foreach (memberName; __traits(allMembers, T)) {{
+            alias member = __traits(getMember, T, memberName);
+            alias MemberType = typeof(member);
+            static if (!isSomeFunction!MemberType) {
+                alias attributes = __traits(getAttributes, member);
+                enum hasProxy = attributes.length > 0 && isProxy!(attributes[0]);
+                static if (hasProxy) {
+                    alias Proxy = attributes[0];
+                    checkProxy!Proxy(totalMatches);
+                } else {
+                    long index = columns.countUntil!((Column col) => col.name == memberName);
+                    if (index >= 0) {
+                        if (typeMatchesSqliteType!MemberType(columns[index].type)) totalMatches++;
+                    }
+                }
+            }
+        }}
+        writefln("Type matches : %d / %d", totalMatches, columns.length);
+        return totalMatches == columns.length;
+    }
+
+    /+
+        Runtime type object thing
+        SqliteValue[string]
+        [
+            "beatmapId": SqliteValue { .type = INTEGER, .value = union { .intValue = 271 } },
+            ...
+        ]
+
+        Pour le type objectCounts:
+
+        class ObjectCountsProxy : Proxy!ObjectCounts {
+            static string[] columnNames = ["hitObjectCount", "holdObjectCount", "bonusObjectCount"];
+            static ObjectCounts deserialize(SqliteValue[string] rowValues) {
+                faireUnTrucAvec(rowValues);
+            }
+        }
+
+        Sur le type Beatmap:
+
+        ObjectCountsProxy
+        ObjectCounts objectCounts;
+    +/
+
+    SqliteValue[string] getRowValues(sqlite3_stmt* stmt) {
+        SqliteValue[string] result;
+        foreach (index, column; columns) {
+            with(SqliteType)
+            final switch(column.type) {
+                case INTEGER:
+                    result[column.name] = SqliteValue(
+                        type: INTEGER,
+                        intValue: sqlite3_column_int(stmt, cast(int)index),
+                    );
+                    break;
+                case REAL:
+                    result[column.name] = SqliteValue(
+                        type: REAL,
+                        floatValue: sqlite3_column_double(stmt, cast(int)index),
+                    );
+                    break;
+                case TEXT:
+                    result[column.name] = SqliteValue(
+                        type: TEXT,
+                        stringValue: sqlite3_column_text(stmt, cast(int)index).fromStringz().dup,
+                    );
+                    break;
+            }
+        }
+        return result;
+    }
+
+    T deserializeRow(SqliteValue[string] rowValues) {
+        import core.time;
+
+        T result;
+        static foreach (memberName; __traits(allMembers, T)) {{
+            alias member = __traits(getMember, result, memberName);
+            alias MemberType = typeof(member);
+            static if (!isSomeFunction!MemberType) {
+                alias attributes = __traits(getAttributes, member);
+                enum hasProxy = attributes.length > 0 && isProxy!(attributes[0]);
+                static if (hasProxy) {
+                    alias Proxy = attributes[0];
+                    __traits(getMember, result, memberName) = Proxy.deserialize(rowValues);
+                } else {
+                    long index = columns.countUntil!((Column col) => col.name == memberName);
+                    assert(index >= 0, "Error while looking for column `" ~ memberName ~ "` in table `" ~ name ~ "`");
+                    static if (is(MemberType : int)) {
+                        __traits(getMember, result, memberName) = cast(MemberType)rowValues[memberName].intValue;
+                    } else static if (is(MemberType == float)) {
+                        __traits(getMember, result, memberName) = rowValues[memberName].floatValue;
+                    } else static if (is(MemberType == string)) {
+                        __traits(getMember, result, memberName) = rowValues[memberName].stringValue;
+                    } else static if (is(MemberType == Duration)) {
+                        __traits(getMember, result, memberName) = seconds(rowValues[memberName].intValue);
+                    } else static if (is(MemberType == SysTime)) {
+                        __traits(getMember, result, memberName) = SysTime.fromISOExtString(rowValues[memberName].stringValue);
+                    } else {
+                        static assert(false, "Member Type `" ~ MemberType.stringof ~ "` not supported");
+                    }
+                }
+            }
+        }}
+        return result;
+    }
+
+    T[] all() {
+        sqlite3_stmt* stmt = prepareStatementFromString(db, "SELECT * FROM " ~ name ~ ";");
+        scope(exit) sqlite3_finalize(stmt);
+
+        T[] result;
+
+        loop: for (int i = 0; ; i++) {
+            int rc = sqlite3_step(stmt);
+            switch (rc) {
+                case SQLITE_ROW:
+                    result ~= deserializeRow(getRowValues(stmt));
+                    break;
+                case SQLITE_DONE: break loop;
+                default:
+                    writefln("Error : got unexpected result code %d while executing statment %s\n",
+                             rc, sqlite3_expanded_sql(stmt).fromStringz());
+                    writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
+                    break loop;
+            }
+        }
+        return result;
     }
 }
