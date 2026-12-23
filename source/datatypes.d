@@ -103,13 +103,17 @@ enum Ruleset : int {
 // Proxy for Sqlite
 
 class ObjectCountsProxy {
-    static SqliteType[string] expectedColumns = [
+    import etc.c.sqlite3;
+
+    static
+    SqliteType[string] expectedColumns = [
         "hitObjectCount": SqliteType.INTEGER,
         "holdObjectCount": SqliteType.INTEGER,
         "bonusObjectCount": SqliteType.INTEGER,
     ];
 
-    static ObjectCounts deserialize(SqliteValue[string] rowValues) {
+    static
+    ObjectCounts deserialize(SqliteValue[string] rowValues) {
         with(Ruleset)
         final switch (cast(Ruleset)rowValues["ruleset"].intValue) {
             case Osu: return OsuObjectCounts(
@@ -132,6 +136,34 @@ class ObjectCountsProxy {
                 rowValues["holdObjectCount"].intValue,
             ).ObjectCounts;
         }
+    }
+
+    static
+    void serialize(Beatmap beatmap, sqlite3_stmt* insertStmt, int[string] parameterIndexes) {
+        sqlite3_bind_int(insertStmt, parameterIndexes["hitObjectCount"],
+            beatmap.objectCounts.match!(
+                (OsuObjectCounts   o) => o.circleCount,
+                (TaikoObjectCounts o) => o.hitCount,
+                (CatchObjectCounts o) => o.fruitCount,
+                (ManiaObjectCounts o) => o.noteCount,
+            )
+        );
+        sqlite3_bind_int(insertStmt, parameterIndexes["holdObjectCount"],
+            beatmap.objectCounts.match!(
+                (OsuObjectCounts   o) => o.sliderCount,
+                (TaikoObjectCounts o) => o.drumrollCount,
+                (CatchObjectCounts o) => o.juiceCount,
+                (ManiaObjectCounts o) => o.holdNoteCount,
+            )
+        );
+        sqlite3_bind_int(insertStmt, parameterIndexes["bonusObjectCount"],
+            beatmap.objectCounts.match!(
+                (OsuObjectCounts   o) => o.spinnerCount,
+                (TaikoObjectCounts o) => o.swellCount,
+                (CatchObjectCounts o) => o.bananaCount,
+                (ManiaObjectCounts _) => 0,
+            )
+        );
     }
 }
 

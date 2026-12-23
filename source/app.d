@@ -54,7 +54,7 @@ Beatmap[] getAllBeatmaps(string apiKey) {
     apiv1.Beatmap[] beatmaps;
     // string currentQueryDate = "2007-10-06";
     // string currentQueryDate = "2021-12-30"; // Invalid Max combo
-    string currentQueryDate = "2026-09-15 10:00:00";
+    string currentQueryDate = "2026-12-20 10:00:00";
     enum PAGE_SIZE = 500;
     bool finished = false;
     while (!finished) {
@@ -109,17 +109,19 @@ int main(string[] argv) {
     createDatabase(db);
 
     auto beatmapsTable = new Table!Beatmap(db, "beatmaps");
-    foreach (beatmap; beatmapsTable.all()) {
-        writeln(beatmap);
-    }
 
-    /+
     Beatmap[] beatmaps = getAllBeatmaps(settings.apiV1Key);
 
+    writefln("Fetched %d beatmaps\n", beatmaps.length);
     foreach (beatmap; beatmaps) {
-        insertBeatmap(db, beatmap);
+        beatmapsTable.insert(beatmap);
     }
-    +/
+
+    writeln("\nBeatmaps in database :\n");
+    foreach (i, beatmap; beatmapsTable.all()) {
+        writefln("#%d", i);
+        writeln(beatmap);
+    }
 
     // Request request = Request();
     // request.addHeaders([
