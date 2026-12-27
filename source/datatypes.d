@@ -205,6 +205,12 @@ struct BeatmapSet {
     bool   audioUnavailable;
 }
 
+struct Pass {
+    int     userId;
+    int     beatmapId;
+    Ruleset ruleset;
+}
+
 /+
 
  NOTE: Que faire des MD5 ?

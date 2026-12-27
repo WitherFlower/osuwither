@@ -151,6 +151,19 @@ void createDatabase(sqlite3* db) {
 
     rc = sqlite3_exec(db, createMapperTableQuery, &callback, null, &zErrMsg);
     if (rc != SQLITE_OK) printError(zErrMsg);
+
+    // Create Passes Table
+
+    auto createPassesTableQuery = q{
+        CREATE TABLE IF NOT EXISTS passes(
+            userId    INTEGER, /* int     userId; */
+            beatmapId INTEGER, /* int     beatmapId; */
+            ruleset   INTEGER  /* Ruleset ruleset; */
+        ) STRICT;
+    }.toStringz();
+
+    rc = sqlite3_exec(db, createPassesTableQuery, &callback, null, &zErrMsg);
+    if (rc != SQLITE_OK) printError(zErrMsg);
 }
 
 void insertBeatmap(sqlite3* db, Beatmap beatmap) {

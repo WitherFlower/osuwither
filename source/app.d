@@ -2,6 +2,7 @@ import database;
 import datatypes;
 import deserialize;
 
+import std.container;
 import std.conv;
 import std.datetime;
 import std.json;
@@ -35,7 +36,7 @@ void parseSettings(string fileName, out Settings settings) {
 }
 
 extern (C)
-int callback(void *notUsed, int argc, char **argv, char **azColName) {
+int _callback(void *notUsed, int argc, char **argv, char **azColName) {
     int i;
     for (i = 0; i < argc; i++) {
         printf("%s = %s\n", azColName[i], argv[i] ? argv[i] : "NULL");
@@ -107,7 +108,6 @@ int main(string[] argv) {
     Settings settings = void;
     parseSettings("settings.ini", settings);
 
-    /+
     sqlite3* db;
     scope(exit) sqlite3_close(db);
     if (sqlite3_open("osuw.db", &db)) {
@@ -119,6 +119,7 @@ int main(string[] argv) {
 
     auto beatmapsTable = new Table!Beatmap(db, "beatmaps");
 
+    /+
     Beatmap[] beatmaps = getAllBeatmaps(settings.apiV1Key);
 
     writefln("Fetched %d beatmaps\n", beatmaps.length);
@@ -132,6 +133,12 @@ int main(string[] argv) {
         cast(int)(cast(float)storedBeatmapCount / cast(float)((now - then).total!"nsecs") * 1e9));
     +/
 
+    auto beatmapSetIds = new RedBlackTree!int();
+    foreach (beatmap; beatmapsTable.all()) {
+        beatmapSetIds.insert(beatmap.beatmapSetId);
+    }
+
+    /+
     Request request = Request();
     request.addHeaders([
         "Accept": "application/json",
@@ -155,13 +162,6 @@ int main(string[] argv) {
         writeln(err);
     }
 
-    /+
-        curl "https://osu.ppy.sh/api/[version]/[endpoint]"
-          -H "Authorization: Bearer {{token}}"
-    +/
-
-    // https://osu.ppy.sh/beatmapsets/2654516#osu/6043149
-
     (){
 
         auto params = queryParams(
@@ -170,8 +170,6 @@ int main(string[] argv) {
         );
 
         int[] mapsets = [1, 3, 16, 18, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 70, 71, 72, 73];
-
-        writefln("Running query for %d mapsets", mapsets.length);
 
         foreach (id; mapsets) {
             params ~= Tuple!(string, "key", string, "value")("beatmapset_ids[]", id.to!string);
@@ -190,16 +188,10 @@ int main(string[] argv) {
         );
         JSONValue responseData = parseJSON(response.responseBody.to!string);
         writefln("Got a response with %d difficulties", responseData["beatmaps_passed"].array.length);
-        // foreach (elem; responseData["beatmaps_passed"].array)
-        // writeln(elem);
-        // TokenResponse tokenResponse = void;
-        // string err;
-        // if (deserializeJson!TokenResponse(responseData, tokenResponse, err)) {
-        //     writeln(tokenResponse);
-        // } else {
-        //     writeln(err);
-        // }
+        foreach (elem; responseData["beatmaps_passed"].array)
+            writeln(elem);
     }();
+    +/
 
     // getApiV1Beatmaps(settings.apiV1Key);
     return 0;
