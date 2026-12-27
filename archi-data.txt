@@ -53,14 +53,31 @@ Tenir à jour la base de données
 100 : API
 
 101 Fetch des données des scores
+
+    - [ ] Toutes les maps avec des pass (/users/{user}/beatmaps-passed)
+    - [ ] Récup tous les scores sur ces maps
+
 102 Fetch des scores récents
+
+    - [ ] /users/{user}/scores/recent
+
 111 Fetch des données des maps
+
+    - [x] Toutes les difficultés du jeu
+    - [ ] Tous les mapsets du jeu (optionnel)
+
 112 Fetch des maps récentes
 
 200 : Base de données
 
 201 Stockage des données des scores
+
+    - [ ] Sauvegarder les pass par utilisateur, map, mode
+    - [ ] Sauvegarder les scores (avec userId, beatmapId, scoreId, rulesetId)
+
 202 Stockage des données des maps
+
+    - [x] Sauvegarder les difficultés (table `beatmaps`)
 
 300 : Traitement des données
 
