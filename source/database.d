@@ -547,7 +547,7 @@ class Table(T) {
         return result;
     }
 
-    void insert(T item) {
+    void insert(T[] items) {
         string insertQuery = "INSERT OR REPLACE INTO " ~ name ~ "(\n";
         insertQuery ~= columns.map!(c => "\t" ~ c.name).join(",\n");
         insertQuery ~= "\n) VALUES (\n";
@@ -562,58 +562,72 @@ class Table(T) {
             return tuple(c.name, sqlite3_bind_parameter_index(insertStmt, parameterName.toStringz()));
         }).assocArray;
 
-        static foreach (memberName; __traits(allMembers, T)) {{
-            alias member = __traits(getMember, item, memberName);
-            alias MemberType = typeof(member);
-            static if (!isSomeFunction!MemberType) {
-                alias attributes = __traits(getAttributes, member);
-                enum hasProxy = attributes.length > 0 && isProxy!(attributes[0]);
-                static if (hasProxy) {
-                    alias Proxy = attributes[0];
-                    Proxy.serialize(item, insertStmt, parameterIndexes);
-                } else {
-                    long index = columns.countUntil!((Column col) => col.name == memberName);
-                    assert(index >= 0, "Error while looking for column `" ~ memberName ~ "` in table `" ~ name ~ "`");
-                    static if (is(MemberType : int)) {
-                        sqlite3_bind_int(insertStmt, parameterIndexes[memberName], __traits(getMember, item, memberName));
-                    } else static if (is(MemberType == float)) {
-                        sqlite3_bind_double(insertStmt, parameterIndexes[memberName], __traits(getMember, item, memberName));
-                    } else static if (is(MemberType == string)) {
-                        sqlite3_bind_text(
-                            insertStmt, parameterIndexes[memberName],
-                            __traits(getMember, item, memberName).ptr, __traits(getMember, item, memberName).ilength,
-                            SQLITE_TRANSIENT
-                        );
-                    } else static if (is(MemberType == Duration)) {
-                        sqlite3_bind_int64(insertStmt, parameterIndexes[memberName],
-                            __traits(getMember, item, memberName).total!"seconds");
-                    } else static if (is(MemberType == SysTime)) {
-                        string dateString = __traits(getMember, item, memberName).toISOExtString();
-                        sqlite3_bind_text(
-                            insertStmt, parameterIndexes[memberName],
-                            dateString.ptr, dateString.ilength,
-                            SQLITE_TRANSIENT
-                        );
+        {
+            char* zErrMsg = null;
+            int rc = sqlite3_exec(db, "BEGIN", &callback, null, &zErrMsg);
+            if (rc != SQLITE_OK) printError(zErrMsg);
+        }
+
+        foreach(item; items) {
+            static foreach (memberName; __traits(allMembers, T)) {{
+                alias member = __traits(getMember, item, memberName);
+                alias MemberType = typeof(member);
+                static if (!isSomeFunction!MemberType) {
+                    alias attributes = __traits(getAttributes, member);
+                    enum hasProxy = attributes.length > 0 && isProxy!(attributes[0]);
+                    static if (hasProxy) {
+                        alias Proxy = attributes[0];
+                        Proxy.serialize(item, insertStmt, parameterIndexes);
                     } else {
-                        static assert(false, "Member Type `" ~ MemberType.stringof ~ "` not supported");
+                        long index = columns.countUntil!((Column col) => col.name == memberName);
+                        assert(index >= 0, "Error while looking for column `" ~ memberName ~ "` in table `" ~ name ~ "`");
+                        static if (is(MemberType : int)) {
+                            sqlite3_bind_int(insertStmt, parameterIndexes[memberName], __traits(getMember, item, memberName));
+                        } else static if (is(MemberType == float)) {
+                            sqlite3_bind_double(insertStmt, parameterIndexes[memberName], __traits(getMember, item, memberName));
+                        } else static if (is(MemberType == string)) {
+                            sqlite3_bind_text(
+                                insertStmt, parameterIndexes[memberName],
+                                __traits(getMember, item, memberName).ptr, __traits(getMember, item, memberName).ilength,
+                                SQLITE_TRANSIENT
+                            );
+                        } else static if (is(MemberType == Duration)) {
+                            sqlite3_bind_int64(insertStmt, parameterIndexes[memberName],
+                                __traits(getMember, item, memberName).total!"seconds");
+                        } else static if (is(MemberType == SysTime)) {
+                            string dateString = __traits(getMember, item, memberName).toISOExtString();
+                            sqlite3_bind_text(
+                                insertStmt, parameterIndexes[memberName],
+                                dateString.ptr, dateString.ilength,
+                                SQLITE_TRANSIENT
+                            );
+                        } else {
+                            static assert(false, "Member Type `" ~ MemberType.stringof ~ "` not supported");
+                        }
                     }
                 }
-            }
-        }}
+            }}
 
-        loop: for (int i = 0; ; i++) {
-            int rc = sqlite3_step(insertStmt);
-            switch (rc) {
-                case SQLITE_ROW:
-                    writefln("%d: %d", i, sqlite3_column_int(insertStmt, 0));
-                    break;
-                case SQLITE_DONE: break loop;
-                default:
-                    writefln("Error : got unexpected result code %d while executing statment %s\n",
-                             rc, sqlite3_expanded_sql(insertStmt).fromStringz());
-                    writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
-                    break loop;
+            loop: for (int i = 0; ; i++) {
+                int rc = sqlite3_step(insertStmt);
+                switch (rc) {
+                    case SQLITE_ROW:
+                        writefln("%d: %d", i, sqlite3_column_int(insertStmt, 0));
+                        break;
+                    case SQLITE_DONE: break loop;
+                    default:
+                        writefln("Error : got unexpected result code %d while executing statment %s\n",
+                                 rc, sqlite3_expanded_sql(insertStmt).fromStringz());
+                        writefln("sqlite3 error : %s", sqlite3_errmsg(db).fromStringz());
+                        break loop;
+                }
             }
+            sqlite3_reset(insertStmt);
+        }
+        {
+            char* zErrMsg = null;
+            int rc = sqlite3_exec(db, "COMMIT", &callback, null, &zErrMsg);
+            if (rc != SQLITE_OK) printError(zErrMsg);
         }
     }
 }
